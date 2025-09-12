@@ -1,8 +1,8 @@
 import numpy as np
 import sympy as sp
 
-# from Kinematics import dvrkVar
-from ..Kinematics import dvrkVar
+from Kinematics import dvrkVar
+# from ..Kinematics import dvrkVar
 # from rl_sth.Kinematics import dvrkVar
 
 class dvrkKinematics:

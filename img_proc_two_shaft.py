@@ -4,23 +4,22 @@ import cv2
 from scipy.spatial.transform import Rotation as R
 import time
 # kin = pandaKinematicsSurgeryDavinci()
+from Kinematics.dvrkKinematics import dvrkKinematics
+kin = dvrkKinematics()
 
-
-# K = np.array([
-#     [1.82685922e+03, 0.00000000e+00, 9.81013446e+02],
-#      [0.00000000e+00, 1.82642713e+03, 5.71633006e+02],
-#     [0.00000000e+00, 0.00000000e+00, 1.00000000e+00]
-# ])
-# D = np.zeros(5)
-
-global index
-index = 0
+# global index
+# index = 0
 
 # import sys
 # for i in range(len(sys.path)):
 #     print(sys.path[i])
 rvec = np.zeros((3, 1), dtype=np.float32)
 tvec = np.zeros((3, 1), dtype=np.float32)
+
+K_left = np.load("camera_calibration/cmtx0.npy")
+distort_left = np.load("camera_calibration/dist0.npy")
+K_right = np.load("camera_calibration/cmtx1.npy")
+distort_right = np.load("camera_calibration/dist1.npy")
 
 def draw_line_rho_phi(img, rho, phi, color=(0, 0, 255), thickness=2):
     """
@@ -248,15 +247,22 @@ def shaft_projection(q, p, T_base2cam ,img = None, visualize=False):
     return line, img
 
 
-def key_point_projection(q, p, T_base2cam, img = None, visualize=False):
+def key_point_projection(q, p, Tcam_base, img = None, visualize=False, which='Left'):
     if img is None:
         visualize = False
     pts_b = get_pts_b(q)
     pts_b = np.hstack((pts_b, np.ones((np.shape(pts_b)[0], 1))))
 
+    if which == 'Left':
+        K = K_left
+        D = distort_left
+    elif which == 'Right':
+        K = K_right
+        D = distort_right
+
     keypoints = []
     for pt_b in pts_b:
-        pt_c = np.linalg.inv(T_base2cam) @ pose2T(p) @ pt_b
+        pt_c = Tcam_base @ pose2T(p) @ pt_b
         points_2d, _ = cv2.projectPoints(pt_c[:3], rvec, tvec, K, D)
         keypoints.append(points_2d.reshape(-1).astype(int))
     if visualize:
@@ -267,17 +273,20 @@ def key_point_projection(q, p, T_base2cam, img = None, visualize=False):
 
 def get_pts_b(q):
     # assert len(q) == 11
-    q1 = q[:10]
-    q2 = q[:10]
-    q2[-1] = q[-1]  # 혹시 모르니까 q[-2]가 jaw1이고 q[-1]이 jaw2인지 확인
+    # q1 = q[:10]
+    # q2 = q[:10]
+    # q2[-1] = q[-1]  # 혹시 모르니까 q[-2]가 jaw1이고 q[-1]이 jaw2인지 확인
 
-    Tbs1 = kin.fk(q1)[0]
-    Tbs2 = kin.fk(q2)[0]
-    Tbs = Tbs1
+    # Tbs1 = kin.fk(q1)[0]
+    # Tbs2 = kin.fk(q2)[0]
+    # Tbs = Tbs1
+    Tbs = kin.fk(q)[0]
 
     pts_b = []
-    pts_b.append(Tbs1[-1][:3, -1])      # jaw1
-    pts_b.append(Tbs2[-1][:3, -1])      # jaw2
+    # pts_b.append(Tbs1[-1][:3, -1])      # jaw1
+    # pts_b.append(Tbs2[-1][:3, -1])      # jaw2
+    pts_b.append(Tbs[-1][:3, -1])
+    pts_b.append(Tbs[-1][:3, -1])   # ???
 
     T_tmp = np.eye(4)
 
@@ -678,7 +687,7 @@ def pose2T_vectorized(particles):
 
 
 # --- Vectorized Key-Point Projection ---
-def key_point_projection_vectorized(q, particles, Tcam_base, img=None, visualize=False):
+def key_point_projection_vectorized(q, particles, Tcam_base, img=None, visualize=False, which='Left'):
     """
     Projects key points for all particles at once.
     q: current joint state (constant for all particles)
@@ -695,8 +704,8 @@ def key_point_projection_vectorized(q, particles, Tcam_base, img=None, visualize
     # Compute transformation for each particle: (N, 4,4)
     Ts = pose2T_vectorized(particles)
     # Compute: pt_c = inv(T_base2cam) @ (T_particle @ pts_b_h.T) for each particle.
-    T_inv = np.linalg.inv(T_base2cam)  # constant (4,4)
-    pts_c = np.matmul(T_inv, np.matmul(Ts, pts_b_h.T))  # (N, 4, M)
+    # T_inv = np.linalg.inv(T_base2cam)  # constant (4,4)
+    pts_c = np.matmul(Tcam_base, np.matmul(Ts, pts_b_h.T))  # (N, 4, M)
     # Use only first 3 coordinates and rearrange to (N, M, 3)
     pts_c = pts_c[:, :3, :].transpose(0, 2, 1)
 
@@ -718,6 +727,12 @@ def key_point_projection_vectorized(q, particles, Tcam_base, img=None, visualize
     pts_flat = pts_c.reshape(-1, 3)  # (N*M, 3)
 
     # Use OpenCV’s vectorized projectPoints.
+    if which == 'Left':
+        K = K_left
+        D = distort_left
+    elif which == 'Right':
+        K = K_right
+        D = distort_right
     projected_flat, _ = cv2.projectPoints(pts_flat, rvec, tvec, K, D)
     projected = projected_flat.reshape(N, M, 2).astype(int)  # (N, M, 2)
 
